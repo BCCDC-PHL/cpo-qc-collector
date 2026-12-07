@@ -103,6 +103,7 @@ def find_analysis_dirs(config):
     """
     miseq_run_id_regex = "\d{6}_M\d{5}_\d+_\d{9}-[A-Z0-9]{5}"
     nextseq_run_id_regex = "\d{6}_VH\d{5}_\d+_[A-Z0-9]{9}"
+    i100_run_id_regex = "\\d{8}_SH\\d{5}_\\d+_[A-Z0-9]{10}-[A-Z0-9]{3}"
     nanopore_run_id_regex = "\d{8}_\d{4}_X\d+_[A-Z0-9]{8}_[a-z0-9]{8}"
 
     analysis_by_run_dir = config['analysis_by_run_dir']
@@ -112,12 +113,15 @@ def find_analysis_dirs(config):
         run_id = subdir.name
         matches_miseq_regex = re.match(miseq_run_id_regex, run_id)
         matches_nextseq_regex = re.match(nextseq_run_id_regex, run_id)
+        matches_i100_regex = re.match(i100_run_id_regex, run_id)
         matches_nanopore_regex = re.match(nanopore_run_id_regex, run_id)
         sequencer_type = None
         if matches_miseq_regex:
             sequencer_type = 'miseq'
         elif matches_nextseq_regex:
             sequencer_type = 'nextseq'
+        elif matches_i100_regex:
+            sequencer_type = 'i100'
         elif matches_nanopore_regex:
             sequencer_type = 'nanopore'
         not_excluded = run_id not in config['excluded_runs']
@@ -133,7 +137,7 @@ def find_analysis_dirs(config):
 
             conditions_checked = {
                 "is_directory": subdir.is_dir(),
-                "matches_recognized_run_id_format": ((matches_miseq_regex is not None) or (matches_nextseq_regex is not None) or (matches_nanopore_regex is not None)),
+                "matches_recognized_run_id_format": ((matches_miseq_regex is not None) or (matches_nextseq_regex is not None) or (matches_i100_regex is not None) or (matches_nanopore_regex is not None)),
                 "not_excluded": not_excluded,
                 "ready_to_collect": ready_to_collect,
             }
@@ -176,8 +180,10 @@ def find_runs(config):
     runs = []
     all_analysis_dirs = sorted(list(os.listdir(config['analysis_by_run_dir'])))
     illumina_run_ids = filter(lambda x: re.match('\d{6}_[VM]', x) != None, all_analysis_dirs)
+    i100_run_id_regex = "\\d{8}_SH\\d{5}_\\d+_[A-Z0-9]{10}-[A-Z0-9]{3}"
+    i100_run_ids = filter(lambda x: re.match(i100_run_id_regex, x) != None, all_analysis_dirs)
     nanopore_run_ids = filter(lambda x: re.match('\d{8}_\d{4}_X\d{1}_', x) != None, all_analysis_dirs)
-    all_run_ids = sorted(list(illumina_run_ids) + list(nanopore_run_ids))
+    all_run_ids = sorted(list(illumina_run_ids) + list(i100_run_ids) + list(nanopore_run_ids))
     for run_id in all_run_ids:
         if run_id in config['excluded_runs']:
             continue
@@ -187,6 +193,8 @@ def find_runs(config):
             sequencer_type = 'miseq'
         elif re.match('\d{6}_VH\d{5}_', run_id):
             sequencer_type = 'nextseq'
+        elif re.match('\d{8}_SH\d{5}_', run_id):
+            sequencer_type = 'i100'
         elif re.match('\d{8}_\d{4}_X\d{1}_', run_id):
             sequencer_type = 'nanopore'
 
