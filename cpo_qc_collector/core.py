@@ -92,6 +92,13 @@ def find_latest_mlst_output(analysis_dir, analysis_type='short'):
     return latest_mlst_output_dir
 
 
+def run_id_sort_key(run_id):
+    date_prefix = run_id.split('_', 1)[0]
+    if len(date_prefix) == 8:
+        date_prefix = date_prefix[2:]
+    return date_prefix, run_id
+
+
 def find_analysis_dirs(config):
     """
     Find all analysis directories with completed plasmid-screen analyses.
@@ -107,7 +114,7 @@ def find_analysis_dirs(config):
     nanopore_run_id_regex = "\d{8}_\d{4}_X\d+_[A-Z0-9]{8}_[a-z0-9]{8}"
 
     analysis_by_run_dir = config['analysis_by_run_dir']
-    subdirs = os.scandir(analysis_by_run_dir)
+    subdirs = sorted(os.scandir(analysis_by_run_dir), key=lambda subdir: run_id_sort_key(subdir.name))
 
     for subdir in subdirs:
         run_id = subdir.name
@@ -183,7 +190,7 @@ def find_runs(config):
     i100_run_id_regex = "\\d{8}_SH\\d{5}_\\d+_[A-Z0-9]{10}-[A-Z0-9]{3}"
     i100_run_ids = filter(lambda x: re.match(i100_run_id_regex, x) != None, all_analysis_dirs)
     nanopore_run_ids = filter(lambda x: re.match('\d{8}_\d{4}_X\d{1}_', x) != None, all_analysis_dirs)
-    all_run_ids = sorted(list(illumina_run_ids) + list(i100_run_ids) + list(nanopore_run_ids))
+    all_run_ids = sorted(list(illumina_run_ids) + list(i100_run_ids) + list(nanopore_run_ids), key=run_id_sort_key)
     for run_id in all_run_ids:
         if run_id in config['excluded_runs']:
             continue
