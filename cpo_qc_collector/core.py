@@ -422,13 +422,22 @@ def collect_outputs(config: dict[str, object], analysis_dir: Optional[dict[str, 
                         library_qc_by_library_id[library_id]['mlst_sequence_type'] = mlst_record['sequence_type']
                         library_qc_by_library_id[library_id]['mlst_score'] = mlst_record['score']
         
-        write_json_atomic(library_qc_dst_file, list(library_qc_by_library_id.values()))
-
-        logging.info(json.dumps({
-            "event_type": "write_library_qc_complete",
-            "run_id": run_id,
-            "dst_file": library_qc_dst_file
-        }))
+        if library_qc_by_library_id:
+            write_json_atomic(library_qc_dst_file, list(library_qc_by_library_id.values()))
+            logging.info(json.dumps({
+                "event_type": "write_library_qc_complete",
+                "run_id": run_id,
+                "dst_file": library_qc_dst_file
+            }))
+        else:
+            # Don't write an empty file: it would stop us from collecting this
+            # run's metrics on a later scan, once they're available.
+            logging.warning(json.dumps({
+                "event_type": "library_qc_not_found",
+                "sequencing_run_id": run_id,
+                "analysis_type": analysis_type,
+                "analysis_dir_path": os.path.join(analysis_dir['path'], analysis_type)
+            }))
 
     # plasmid-qc
     plasmid_qc_by_library_id = {}
@@ -467,13 +476,22 @@ def collect_outputs(config: dict[str, object], analysis_dir: Optional[dict[str, 
             for resistance_gene_string in resistance_gene_set_of_strings:
                 plasmid_qc_by_library_id[library_id].append(json.loads(resistance_gene_string))
 
-        write_json_atomic(plasmid_qc_dst_file, list(plasmid_qc_by_library_id.values()))
-
-        logging.info(json.dumps({
-            "event_type": "write_plasmid_qc_complete",
-            "run_id": run_id,
-            "dst_file": plasmid_qc_dst_file
-        }))
+        if resistance_gene_paths:
+            write_json_atomic(plasmid_qc_dst_file, list(plasmid_qc_by_library_id.values()))
+            logging.info(json.dumps({
+                "event_type": "write_plasmid_qc_complete",
+                "run_id": run_id,
+                "dst_file": plasmid_qc_dst_file
+            }))
+        else:
+            # As above. If there are reports, but no resistance genes in them,
+            # then an empty list is a real result, and we do write it.
+            logging.warning(json.dumps({
+                "event_type": "plasmid_qc_not_found",
+                "sequencing_run_id": run_id,
+                "analysis_type": analysis_type,
+                "analysis_dir_path": os.path.join(analysis_dir['path'], analysis_type)
+            }))
         
 
     logging.info(json.dumps({"event_type": "collect_outputs_complete", "sequencing_run_id": run_id, "analysis_dir_path": analysis_dir['path']}))
