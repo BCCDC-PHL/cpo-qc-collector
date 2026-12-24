@@ -13,6 +13,43 @@ from typing import Iterator, Optional
 import cpo_qc_collector.parsers as parsers
 
 
+def write_json_atomic(path: str, obj: object) -> None:
+    """
+    Write `obj` to `path` as JSON, via a temporary file that is renamed over
+    `path`, so that readers never see a partially-written file.
+
+    :param path: Destination file path.
+    :type path: str
+    :param obj: JSON-serializable object to write.
+    :type obj: object
+    :return: None
+    :rtype: None
+    """
+    tmp_path = path + '.tmp'
+    with open(tmp_path, 'w') as f:
+        json.dump(obj, f, indent=2)
+        f.write('\n')
+    os.replace(tmp_path, path)
+
+
+def find_latest_version(output_dirs: list[str]) -> Optional[str]:
+    """
+    Find the output directory with the highest pipeline version. Versions are
+    compared numerically, so v0.10 is later than v0.9.
+
+    :param output_dirs: Output directories, named like '<pipeline>-v<version>-output'
+    :type output_dirs: list[str]
+    :return: Path to the latest output directory, or None if there aren't any.
+    :rtype: Optional[str]
+    """
+    def version_key(output_dir):
+        name = os.path.basename(output_dir)
+        version = name.split('-v', 1)[-1]
+        return [int(n) for n in re.findall(r'\d+', version)], name
+
+    return max(output_dirs, key=version_key, default=None)
+
+
 def create_output_dirs(config):
     """
     Create output directories if they don't exist.
@@ -46,7 +83,7 @@ def find_latest_plasmid_screen_output(analysis_dir: Path, analysis_type: str='sh
     plasmid_screen_output_dirs = glob.glob(os.path.join(analysis_dir, analysis_type, plasmid_screen_output_dir_glob))
     latest_plasmid_screen_output_dir = None
     if len(plasmid_screen_output_dirs) > 0:
-        latest_plasmid_screen_output_dir = Path(os.path.abspath(plasmid_screen_output_dirs[-1]))
+        latest_plasmid_screen_output_dir = Path(os.path.abspath(find_latest_version(plasmid_screen_output_dirs)))
 
     return latest_plasmid_screen_output_dir
 
@@ -64,10 +101,13 @@ def find_latest_assembly_output(analysis_dir: Path, analysis_type: str='short'):
         assembly_output_dir_glob = "routine-assembly-v*-output"
     elif analysis_type == 'hybrid':
         assembly_output_dir_glob = "dragonflye-nf-v*-output"
+    else:
+        # We don't collect assembly outputs for other analysis types (eg. 'long') yet.
+        return None
     assembly_output_dirs = glob.glob(os.path.join(analysis_dir, analysis_type, assembly_output_dir_glob))
     latest_assembly_output_dir = None
     if len(assembly_output_dirs) > 0:
-        latest_assembly_output_dir = os.path.abspath(assembly_output_dirs[-1])
+        latest_assembly_output_dir = os.path.abspath(find_latest_version(assembly_output_dirs))
 
     return latest_assembly_output_dir
 
@@ -87,7 +127,7 @@ def find_latest_mlst_output(analysis_dir, analysis_type='short'):
     mlst_output_dirs = glob.glob(os.path.join(analysis_dir, analysis_type, mlst_output_dir_glob))
     latest_mlst_output_dir = None
     if len(mlst_output_dirs) > 0:
-        latest_mlst_output_dir = os.path.abspath(mlst_output_dirs[-1])
+        latest_mlst_output_dir = os.path.abspath(find_latest_version(mlst_output_dirs))
 
     return latest_mlst_output_dir
 
@@ -382,9 +422,7 @@ def collect_outputs(config: dict[str, object], analysis_dir: Optional[dict[str, 
                         library_qc_by_library_id[library_id]['mlst_sequence_type'] = mlst_record['sequence_type']
                         library_qc_by_library_id[library_id]['mlst_score'] = mlst_record['score']
         
-        with open(library_qc_dst_file, 'w') as f:
-            json.dump(list(library_qc_by_library_id.values()), f, indent=2)
-            f.write('\n')
+        write_json_atomic(library_qc_dst_file, list(library_qc_by_library_id.values()))
 
         logging.info(json.dumps({
             "event_type": "write_library_qc_complete",
@@ -429,9 +467,7 @@ def collect_outputs(config: dict[str, object], analysis_dir: Optional[dict[str, 
             for resistance_gene_string in resistance_gene_set_of_strings:
                 plasmid_qc_by_library_id[library_id].append(json.loads(resistance_gene_string))
 
-        with open(plasmid_qc_dst_file, 'w') as f:
-            json.dump(list(plasmid_qc_by_library_id.values()), f, indent=2)
-            f.write('\n')
+        write_json_atomic(plasmid_qc_dst_file, list(plasmid_qc_by_library_id.values()))
 
         logging.info(json.dumps({
             "event_type": "write_plasmid_qc_complete",
