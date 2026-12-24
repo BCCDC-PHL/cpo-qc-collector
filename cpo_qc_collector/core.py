@@ -12,6 +12,15 @@ from typing import Iterator, Optional
 
 import cpo_qc_collector.parsers as parsers
 
+ANALYSIS_TYPES = ['short', 'hybrid', 'long']
+
+RUN_ID_REGEX_BY_SEQUENCER_TYPE = {
+    'miseq': r"\d{6}_M\d{5}_\d+_\d{9}-[A-Z0-9]{5}",
+    'nextseq': r"\d{6}_VH\d{5}_\d+_[A-Z0-9]{9}",
+    'i100': r"\d{8}_SH\d{5}_\d+_[A-Z0-9]{10}-[A-Z0-9]{3}",
+    'nanopore': r"\d{8}_\d{4}_X\d+_[A-Z0-9]{8}_[a-z0-9]{8}",
+}
+
 
 def write_json_atomic(path: str, obj: object) -> None:
     """
@@ -139,6 +148,22 @@ def run_id_sort_key(run_id):
     return date_prefix, run_id
 
 
+def determine_sequencer_type(run_id: str) -> Optional[str]:
+    """
+    Determine the sequencer type from a run ID.
+
+    :param run_id: Sequencing run ID.
+    :type run_id: str
+    :return: Sequencer type, or None if the ID isn't in a recognized format.
+    :rtype: Optional[str]
+    """
+    for sequencer_type, regex in RUN_ID_REGEX_BY_SEQUENCER_TYPE.items():
+        if re.match(regex, run_id):
+            return sequencer_type
+
+    return None
+
+
 def find_analysis_dirs(config):
     """
     Find all analysis directories with completed plasmid-screen analyses.
@@ -148,34 +173,16 @@ def find_analysis_dirs(config):
     :return: List of analysis directories.
     :rtype: list[str]
     """
-    miseq_run_id_regex = "\d{6}_M\d{5}_\d+_\d{9}-[A-Z0-9]{5}"
-    nextseq_run_id_regex = "\d{6}_VH\d{5}_\d+_[A-Z0-9]{9}"
-    i100_run_id_regex = "\\d{8}_SH\\d{5}_\\d+_[A-Z0-9]{10}-[A-Z0-9]{3}"
-    nanopore_run_id_regex = "\d{8}_\d{4}_X\d+_[A-Z0-9]{8}_[a-z0-9]{8}"
-
     analysis_by_run_dir = config['analysis_by_run_dir']
     subdirs = sorted(os.scandir(analysis_by_run_dir), key=lambda subdir: run_id_sort_key(subdir.name))
 
     for subdir in subdirs:
         run_id = subdir.name
-        matches_miseq_regex = re.match(miseq_run_id_regex, run_id)
-        matches_nextseq_regex = re.match(nextseq_run_id_regex, run_id)
-        matches_i100_regex = re.match(i100_run_id_regex, run_id)
-        matches_nanopore_regex = re.match(nanopore_run_id_regex, run_id)
-        sequencer_type = None
-        if matches_miseq_regex:
-            sequencer_type = 'miseq'
-        elif matches_nextseq_regex:
-            sequencer_type = 'nextseq'
-        elif matches_i100_regex:
-            sequencer_type = 'i100'
-        elif matches_nanopore_regex:
-            sequencer_type = 'nanopore'
+        sequencer_type = determine_sequencer_type(run_id)
         not_excluded = run_id not in config['excluded_runs']
         ready_to_collect = False
 
-        analysis_types = ['short', 'hybrid', 'long']
-        for analysis_type in analysis_types:
+        for analysis_type in ANALYSIS_TYPES:
             latest_plasmid_screen_output = find_latest_plasmid_screen_output(subdir, analysis_type)
             ready_to_collect = False
             if latest_plasmid_screen_output is not None and os.path.exists(latest_plasmid_screen_output):
@@ -184,7 +191,7 @@ def find_analysis_dirs(config):
 
             conditions_checked = {
                 "is_directory": subdir.is_dir(),
-                "matches_recognized_run_id_format": ((matches_miseq_regex is not None) or (matches_nextseq_regex is not None) or (matches_i100_regex is not None) or (matches_nanopore_regex is not None)),
+                "matches_recognized_run_id_format": sequencer_type is not None,
                 "not_excluded": not_excluded,
                 "ready_to_collect": ready_to_collect,
             }
@@ -214,56 +221,54 @@ def find_analysis_dirs(config):
                 yield None
 
 
-def find_runs(config):
+def find_collected_runs(config: dict[str, object]) -> list[dict[str, str]]:
     """
-    Finda all runs that have routine sequence QC data.
+    Find all runs whose QC data has been collected, in date order.
+
+    These are the runs that the site offers. They're found from the files in the output dir,
+    and never from the analysis dirs. So a run stays on the site once it's been collected, even
+    if it's later excluded to keep scans quick, or its analysis dir is moved or deleted.
 
     :param config: Application config.
     :type config: dict[str, object]
-    :return: List of runs. Keys: ['run_id', 'sequencer_type']
+    :return: List of runs, with one entry for each analysis type. Keys: ['run_id', 'sequencer_type', 'analysis_type']
     :rtype: list[dict[str, str]]
     """
-    logging.info(json.dumps({"event_type": "find_runs_start"}))
+    collected = set()
+    for qc_type in ['library', 'plasmid']:
+        filename_regex = rf"(.+)_({'|'.join(ANALYSIS_TYPES)})_{qc_type}_qc\.json"
+        for filename in os.listdir(os.path.join(config['output_dir'], qc_type + '-qc')):
+            match = re.fullmatch(filename_regex, filename)
+            if match:
+                collected.add(match.groups())
+
     runs = []
-    all_analysis_dirs = sorted(list(os.listdir(config['analysis_by_run_dir'])))
-    illumina_run_ids = filter(lambda x: re.match('\d{6}_[VM]', x) != None, all_analysis_dirs)
-    i100_run_id_regex = "\\d{8}_SH\\d{5}_\\d+_[A-Z0-9]{10}-[A-Z0-9]{3}"
-    i100_run_ids = filter(lambda x: re.match(i100_run_id_regex, x) != None, all_analysis_dirs)
-    nanopore_run_ids = filter(lambda x: re.match('\d{8}_\d{4}_X\d{1}_', x) != None, all_analysis_dirs)
-    all_run_ids = sorted(list(illumina_run_ids) + list(i100_run_ids) + list(nanopore_run_ids), key=run_id_sort_key)
-    for run_id in all_run_ids:
-        if run_id in config['excluded_runs']:
+    for run_id, analysis_type in sorted(collected, key=lambda c: (run_id_sort_key(c[0]), ANALYSIS_TYPES.index(c[1]))):
+        sequencer_type = determine_sequencer_type(run_id)
+        if sequencer_type is None:
             continue
-
-        sequencer_type = None
-        if re.match('\d{6}_M\d{5}_', run_id):
-            sequencer_type = 'miseq'
-        elif re.match('\d{6}_VH\d{5}_', run_id):
-            sequencer_type = 'nextseq'
-        elif re.match('\d{8}_SH\d{5}_', run_id):
-            sequencer_type = 'i100'
-        elif re.match('\d{8}_\d{4}_X\d{1}_', run_id):
-            sequencer_type = 'nanopore'
-
-        analysis_dir = os.path.join(config['analysis_by_run_dir'], run_id)
-
-        analysis_types = ['short', 'hybrid', 'long']
-        for analysis_type in analysis_types:
-            latest_plasmid_screen_output_dir = find_latest_plasmid_screen_output(analysis_dir, analysis_type)
-
-            if latest_plasmid_screen_output_dir is not None and os.path.exists(os.path.join(latest_plasmid_screen_output_dir, 'analysis_complete.json')):
-                run = {
-                    'run_id': run_id,
-                    'sequencer_type': sequencer_type,
-                    'analysis_type': analysis_type,
-                }
-                runs.append(run)
-
-    logging.info(json.dumps({
-        "event_type": "find_runs_complete"
-    }))
+        runs.append({
+            'run_id': run_id,
+            'sequencer_type': sequencer_type,
+            'analysis_type': analysis_type,
+        })
 
     return runs
+
+
+def write_runs_file(config: dict[str, object]) -> None:
+    """
+    Write `sequencing_runs.json`, the index of runs that the site offers.
+
+    :param config: Application config.
+    :type config: dict[str, object]
+    :return: None
+    :rtype: None
+    """
+    runs = find_collected_runs(config)
+    runs_output_file = os.path.join(config['output_dir'], 'sequencing_runs.json')
+    write_json_atomic(runs_output_file, runs)
+    logging.info(json.dumps({"event_type": "write_runs_file_complete", "runs_file": runs_output_file, "num_runs": len(runs)}))
 
 
 def scan(config: dict[str, object]) -> Iterator[Optional[dict[str, str]]]:
@@ -348,7 +353,7 @@ def collect_outputs(config: dict[str, object], analysis_dir: Optional[dict[str, 
     """
     run_id = os.path.basename(analysis_dir['path'])
     analysis_type = analysis_dir['analysis_type']
-    if analysis_type not in ['short', 'hybrid', 'long']:
+    if analysis_type not in ANALYSIS_TYPES:
         return None
     logging.info(json.dumps({"event_type": "collect_outputs_start", "sequencing_run_id": run_id, "analysis_dir_path": os.path.join(analysis_dir['path'], analysis_type)}))
 
