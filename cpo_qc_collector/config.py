@@ -15,6 +15,51 @@ def get_excluded_runs(config):
     return excluded_runs
 
 
+def get_projects(config):
+    """
+    Read the 'projects_definition_file' to get details for projects.
+
+    :param config: Application config
+    :type config: dict[str, object]
+    :return: Project details. Keys: ['samplesheet_project_id', 'translated_project_id', 'project_species_name', 'fixed_genome_size', 'genome_size_mb']
+    :rtype: dict[str, object]
+    """
+    projects = {}
+    with open(config['projects_definition_file'], 'r') as f:
+        reader = csv.DictReader(f, dialect='unix')
+        for row in reader:
+            project = {}
+            samplesheet_project_id = row['samplesheet_project_id']
+            project['samplesheet_project_id'] = samplesheet_project_id
+            translated_project_id = row['translated_project_id']
+            if translated_project_id != '':
+                project['translated_project_id'] = translated_project_id
+
+            if row['project_species_name'] != '':
+                project['project_species_name'] = row['project_species_name']
+
+            if row['project_species_taxid'] != '':
+                project['project_species_taxid'] = row['project_species_taxid']
+
+            if row['fixed_genome_size'].lower() == 'true':
+                project['fixed_genome_size'] = True
+            else:
+                project['fixed_genome_size'] = False
+
+            if row['genome_size_mb'] != '':
+                try:
+                    genome_size_mb = float(row['genome_size_mb'])
+                    project['genome_size_mb'] = genome_size_mb
+                except ValueError as e:
+                    pass
+
+            projects[samplesheet_project_id] = project
+            if translated_project_id != '':
+                projects[translated_project_id] = project
+
+    return projects
+
+
 def get_known_species(config):
     """
     """
