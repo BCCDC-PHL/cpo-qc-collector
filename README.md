@@ -31,6 +31,25 @@ This tool takes a single config file, in JSON format, with the following structu
 }
 ```
 
+# Outputs
+
+```
+<output_dir>/
+├── sequencing_runs.json                                              # Index of all sequencing runs that have been collected
+├── library-qc/<SEQUENCING_RUN_ID>_<ANALYSIS_TYPE>_library_qc.json
+└── plasmid-qc/<SEQUENCING_RUN_ID>_<ANALYSIS_TYPE>_plasmid_qc.json
+```
+
+The analysis type is `short`, `hybrid` or `long`.
+
+The index is built from the files in `library-qc` and `plasmid-qc`, not from what's found when scanning. So a sequencing run stays on the site once it's been
+collected, even if it's then added to `excluded_runs_list`, its analysis directory is moved or deleted, or `analysis_by_run_dir` is changed.
+
+To take a sequencing run off the site, add it to `excluded_runs_list` (so that it isn't collected again), then delete its files from `library-qc` and `plasmid-qc`.
+It's dropped from the index at the start of the next scan.
+
+Each output file is only written once. To collect a sequencing run again, delete its files from `library-qc` and `plasmid-qc`, without excluding it.
+
 # Logging
 This tool outputs [structured logs](https://www.honeycomb.io/blog/structured-logging-and-your-team/) in [JSON Lines](https://jsonlines.org/) format:
 

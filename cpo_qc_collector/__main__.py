@@ -130,6 +130,9 @@ def run_scan(config_path: str, config: dict[str, object], stop: threading.Event)
     logged, and the scan moves on to the next run. Any other failure propagates
     to the caller and ends this scan.
 
+    The index of collected runs is written before and after collecting, so that it reflects
+    any data that was deleted since the last scan, and any that this scan collected.
+
     :param config_path: Path to the config file, reloaded before each run.
     :type config_path: str
     :param config: Application config.
@@ -143,13 +146,11 @@ def run_scan(config_path: str, config: dict[str, object], stop: threading.Event)
 
     scan_start_timestamp = datetime.datetime.now()
 
-    runs = core.find_runs(config)
-    runs_output_file = os.path.join(config['output_dir'], 'sequencing_runs.json')
-    core.write_json_atomic(runs_output_file, runs)
-    logging.info(json.dumps({"event_type": "write_runs_file_complete", "runs_file": runs_output_file}))
+    core.write_runs_file(config)
 
     for analysis_dir in core.scan(config):
         if stop.is_set():
+            core.write_runs_file(config)
             logging.info(json.dumps({"event_type": "scan_interrupted"}))
             return config
         # core.scan yields None for directories that it skips.
@@ -170,6 +171,8 @@ def run_scan(config_path: str, config: dict[str, object], stop: threading.Event)
                 "error": str(e),
                 "traceback": traceback.format_exc(),
             }))
+
+    core.write_runs_file(config)
 
     scan_duration_seconds = (datetime.datetime.now() - scan_start_timestamp).total_seconds()
     logging.info(json.dumps({"event_type": "scan_complete", "scan_duration_seconds": scan_duration_seconds}))

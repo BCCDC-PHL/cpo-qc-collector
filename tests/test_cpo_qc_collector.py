@@ -162,6 +162,55 @@ class TestCollect(CollectorTestCase):
             [{'run_id': RUN_1, 'sequencer_type': 'miseq', 'analysis_type': 'short'}],
             self.read_output('sequencing_runs.json'))
 
+    def listed_runs(self):
+        return [(run['run_id'], run['sequencer_type'], run['analysis_type']) for run in self.read_output('sequencing_runs.json')]
+
+    def test_collected_runs_stay_listed(self):
+        self.add_run(RUN_1)
+        self.add_fastp(RUN_1, '0.1', 5)
+        self.run_scan()
+        self.assertEqual([(RUN_1, 'miseq', 'short')], self.listed_runs())
+
+        self.config['excluded_runs_list'] = self.write('excluded.csv', RUN_1 + '\n')
+        self.write('config.json', json.dumps(self.config))
+        self.run_scan()
+        self.assertEqual([(RUN_1, 'miseq', 'short')], self.listed_runs())
+
+        # Moved on to a new analysis dir
+        self.config['analysis_by_run_dir'] = os.path.join(self.dir, 'new-analysis')
+        os.makedirs(self.config['analysis_by_run_dir'])
+        self.write('config.json', json.dumps(self.config))
+        self.run_scan()
+        self.assertEqual([(RUN_1, 'miseq', 'short')], self.listed_runs())
+
+        # Taken off the site
+        os.remove(os.path.join(self.config['output_dir'], 'library-qc', RUN_1 + '_short_library_qc.json'))
+        self.run_scan()
+        self.assertEqual([], self.listed_runs())
+
+    def test_lists_each_collected_analysis_type_in_date_order(self):
+        i100_run = '20231201_SH00123_0001_ASC2139476-SC3'
+        nanopore_run = '20240301_1200_X1_FAX12345_abcdef12'
+        for path in [
+            f'plasmid-qc/{nanopore_run}_long_plasmid_qc.json',
+            f'library-qc/{RUN_1}_hybrid_library_qc.json',
+            f'library-qc/{RUN_1}_short_library_qc.json',
+            f'plasmid-qc/{RUN_1}_short_plasmid_qc.json',
+            f'library-qc/{i100_run}_short_library_qc.json',
+            f'library-qc/{RUN_2}_short_library_qc.json.tmp',
+            'library-qc/test_short_library_qc.json',
+        ]:
+            self.write('output/' + path, '[]')
+        # Analyzed, but there's nothing to collect
+        self.add_run(RUN_2, 'long')
+        self.run_scan()
+        self.assertEqual([
+            (i100_run, 'i100', 'short'),
+            (RUN_1, 'miseq', 'short'),
+            (RUN_1, 'miseq', 'hybrid'),
+            (nanopore_run, 'nanopore', 'long'),
+        ], self.listed_runs())
+
     def test_long_analysis_without_assembly_output(self):
         self.add_run(RUN_1, 'long')
         core.create_output_dirs(self.config)
