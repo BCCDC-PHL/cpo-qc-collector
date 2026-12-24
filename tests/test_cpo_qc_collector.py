@@ -147,6 +147,22 @@ class TestCollect(CollectorTestCase):
         })
         self.assertFalse(self.output_exists('library-qc', RUN_1 + '_long_library_qc.json'))
 
+    def test_missing_metrics_are_retried(self):
+        library_qc = ('library-qc', RUN_1 + '_short_library_qc.json')
+        plasmid_qc = ('plasmid-qc', RUN_1 + '_short_plasmid_qc.json')
+        self.add_run(RUN_1)
+        self.write(f'analysis/{RUN_1}/short/routine-assembly-v0.1-output/pipeline_info.txt', '')
+        self.run_scan()
+        self.assertFalse(self.output_exists(*library_qc))
+        self.assertFalse(self.output_exists(*plasmid_qc))
+
+        self.add_fastp(RUN_1, '0.1', 5)
+        # A report with a header but no resistance genes is a real (empty) result.
+        self.write(f'analysis/{RUN_1}/short/plasmid-screen-v0.1-output/S1/S1_resistance_gene_report.tsv', 'sample_id\n')
+        self.run_scan()
+        self.assertEqual(['S1'], [record['library_id'] for record in self.read_output(*library_qc)])
+        self.assertEqual([], self.read_output(*plasmid_qc))
+
     def test_failure_in_one_run_does_not_stop_the_scan(self):
         self.add_run(RUN_1)
         self.write(f'analysis/{RUN_1}/short/routine-assembly-v0.1-output/S1/S1_fastp.csv', 'wrong_header\nS1\n')
