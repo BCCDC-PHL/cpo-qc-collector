@@ -48,3 +48,32 @@ Every log line should include the fields:
 ```json
 {"timestamp": "2022-09-22T11:32:52.287", "level": "INFO", "module": "core", "function_name": "scan", "line_num": 56, "message": {"event_type": "scan_start"}}
 ```
+
+## Log files
+
+By default, logs are written to stderr. To write them to a file instead, use the `--log-file` flag:
+
+```
+cpo-qc-collector --config config.json --log-file logs/cpo-qc-collector.log.jsonl
+```
+
+The log file is appended to (not overwritten) when the tool is restarted, and it's rotated at midnight.
+Each rotated log is named with the date it covers (eg. `cpo-qc-collector.log.jsonl.2026-10-05`).
+The last 90 rotated logs are kept, and older ones are deleted. This can be changed with `--log-retention-days` (use `0` to keep all of them).
+
+## Running as a service
+
+[`systemd/cpo-qc-collector.service`](systemd/cpo-qc-collector.service) runs the collector as a systemd user service. Check the paths in it, then install and start it:
+
+```
+mkdir -p ~/.config/systemd/user
+cp systemd/cpo-qc-collector.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable cpo-qc-collector
+systemctl --user restart cpo-qc-collector
+```
+
+For the service to run while the user isn't logged in, lingering must be enabled for the user (`loginctl enable-linger`).
+
+If the service fails before it can write to its log file (eg. because of a wrong path), `systemctl --user status cpo-qc-collector` shows the exit status.
+Run the `ExecStart` command by hand to see the error.
